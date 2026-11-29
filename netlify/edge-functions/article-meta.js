@@ -1,6 +1,6 @@
 const DEFAULT_SUPABASE_URL = 'https://jwizuyoipoymqzvuirnb.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp3aXp1eW9pcG95bXF6dnVpcm5iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIxMTU5ODMsImV4cCI6MjEwNzY5MTk4M30.zJCH7t3FkmyNAwxnt6pMGFB-leiANwgdt0QA6wwVMtU';
-const DEFAULT_OG_IMAGE = 'https://la-taberna-del-magallanes-news-ve.netlify.app/og-default.jpg';
+const DEFAULT_OG_IMAGE = 'https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=1200&h=630&fit=crop';
 
 function escapeAttr(str) {
   if (!str) return '';
@@ -27,6 +27,17 @@ function sanitizeNoscriptHtml(html) {
   return String(html)
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+}
+
+function crearSlug(texto = '', id) {
+  const limpio = String(texto)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 65);
+  return limpio ? `${id}-${limpio}` : `articulo-${id}`;
 }
 
 export default async (request, context) => {
@@ -82,7 +93,9 @@ export default async (request, context) => {
       ? article.image_url
       : DEFAULT_OG_IMAGE
   );
-  const canonicalAttr = escapeAttr(url.toString());
+
+  const slug = crearSlug(article.title, article.id);
+  const canonicalAttr = escapeAttr(`${url.origin}/articulos/${slug}.html`);
 
   const metaTags = [
     `<meta name="description" content="${descriptionAttr}">`,
