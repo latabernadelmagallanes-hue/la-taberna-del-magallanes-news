@@ -1,18 +1,32 @@
-const SUPABASE_URL = 'https://jwizuyoipoymqzvuirnb.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp3aXp1eW9pcG95bXF6dnVpcm5iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIxMTU5ODMsImV4cCI6MjEwNzY5MTk4M30.zJCH7t3FkmyNAwxnt6pMGFB-leiANwgdt0QA6wwVMtU';
+const DEFAULT_SUPABASE_URL = 'https://jwizuyoipoymqzvuirnb.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp3aXp1eW9pcG95bXF6dnVpcm5iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIxMTU5ODMsImV4cCI6MjEwNzY5MTk4M30.zJCH7t3FkmyNAwxnt6pMGFB-leiANwgdt0QA6wwVMtU';
+const DEFAULT_OG_IMAGE = 'https://la-taberna-del-magallanes-news-ve.netlify.app/og-default.jpg';
 
 function escapeAttr(str) {
   if (!str) return '';
   return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/&/g, '&')
+    .replace(/"/g, '"')
+    .replace(/'/g, ''')
+    .replace(/</g, '<')
+    .replace(/>/g, '>');
 }
 
 function stripHtml(html) {
   if (!html) return '';
-  return String(html).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return String(html)
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sanitizeNoscriptHtml(html) {
+  if (!html) return '';
+  return String(html)
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
 }
 
 export default async (request, context) => {
@@ -23,14 +37,25 @@ export default async (request, context) => {
     return context.next();
   }
 
+  const supabaseUrl =
+    (typeof Netlify !== 'undefined' && Netlify.env?.get('SUPABASE_URL')) ||
+    (typeof Deno !== 'undefined' && Deno.env?.get('SUPABASE_URL')) ||
+    DEFAULT_SUPABASE_URL;
+
+  const supabaseAnonKey =
+    (typeof Netlify !== 'undefined' && Netlify.env?.get('SUPABASE_ANON_KEY')) ||
+    (typeof Deno !== 'undefined' && Deno.env?.get('SUPABASE_ANON_KEY')) ||
+    DEFAULT_SUPABASE_ANON_KEY;
+
   const [response, apiRes] = await Promise.all([
     context.next(),
     fetch(
-      `${SUPABASE_URL}/rest/v1/articles?id=eq.${articleId}&select=id,title,lead,content,image_url,author,type,created_at`,
+      `${supabaseUrl}/rest/v1/articles?id=eq.${encodeURIComponent(articleId)}&select=id,title,lead,content,image_url,author,type,created_at`,
       {
         headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${supabaseAnonKey}`,
+          Accept: 'application/json'
         }
       }
     ).catch(() => null)
@@ -48,42 +73,55 @@ export default async (request, context) => {
 
   let html = await response.text();
 
-  const title = escapeAttr(`${article.title} · La Taberna del Magallanes News`);
+  const rawTitle = article.title || 'Crónica';
+  const titleAttr = escapeAttr(`${rawTitle} · La Taberna del Magallanes News`);
   const plainBody = stripHtml(article.content);
-  const description = escapeAttr((article.lead || plainBody).slice(0, 200));
-  const image = article.image_url && article.image_url.startsWith('http')
-    ? escapeAttr(article.image_url)
-    : '';
-  const canonicalUrl = escapeAttr(url.toString());
+  const descriptionAttr = escapeAttr((article.lead || plainBody).slice(0, 200));
+  const imageAttr = escapeAttr(
+    article.image_url && /^https?:\/\//i.test(article.image_url)
+      ? article.image_url
+      : DEFAULT_OG_IMAGE
+  );
+  const canonicalAttr = escapeAttr(url.toString());
 
   const metaTags = [
+    `<meta name="description" content="${descriptionAttr}">`,
+    `<link rel="canonical" href="${canonicalAttr}">`,
     `<meta property="og:type" content="article">`,
     `<meta property="og:site_name" content="La Taberna del Magallanes News">`,
-    `<meta property="og:title" content="${title}">`,
-    `<meta property="og:description" content="${description}">`,
-    `<meta property="og:url" content="${canonicalUrl}">`,
-    image ? `<meta property="og:image" content="${image}">` : '',
-    `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
-    `<meta name="twitter:title" content="${title}">`,
-    `<meta name="twitter:description" content="${description}">`,
-    image ? `<meta name="twitter:image" content="${image}">` : ''
-  ].filter(Boolean).join('\n');
+    `<meta property="og:title" content="${titleAttr}">`,
+    `<meta property="og:description" content="${descriptionAttr}">`,
+    `<meta property="og:url" content="${canonicalAttr}">`,
+    `<meta property="og:image" content="${imageAttr}">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+    `<meta name="twitter:title" content="${titleAttr}">`,
+    `<meta name="twitter:description" content="${descriptionAttr}">`,
+    `<meta name="twitter:image" content="${imageAttr}">`
+  ].join('\n');
 
-  html = html
-    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${title}</title>`)
-    .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${description}">\n${metaTags}`);
+  if (/<title>[\s\S]*?<\/title>/i.test(html)) {
+    html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${titleAttr}</title>`);
+  }
+
+  if (/<meta\s+name=["']description["'][^>]*>/i.test(html)) {
+    html = html.replace(/<meta\s+name=["']description["'][^>]*>/i, metaTags);
+  } else if (/<\/head>/i.test(html)) {
+    html = html.replace(/<\/head>/i, `${metaTags}\n</head>`);
+  }
 
   const noscriptArticle = `
 <noscript>
   <article style="max-width:800px;margin:2rem auto;padding:1.5rem;font-family:Georgia,serif;">
-    <h1>${escapeAttr(article.title)}</h1>
+    <h1>${escapeAttr(rawTitle)}</h1>
     <p><strong>${escapeAttr(article.author || 'Lic. Luis Aponte')}</strong></p>
     ${article.lead ? `<p><em>${escapeAttr(article.lead)}</em></p>` : ''}
-    <div>${article.content || ''}</div>
+    <div>${sanitizeNoscriptHtml(article.content)}</div>
   </article>
 </noscript>`;
 
-  html = html.replace('</body>', `${noscriptArticle}\n</body>`);
+  if (/<\/body>/i.test(html)) {
+    html = html.replace(/<\/body>/i, `${noscriptArticle}\n</body>`);
+  }
 
   const headers = new Headers(response.headers);
   headers.set('content-type', 'text/html; charset=utf-8');
